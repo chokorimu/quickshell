@@ -16,7 +16,7 @@ hl.on("hyprland.start", function()
     -- silently drop every non-text copy in watch mode. /dev/null
     -- infers nothing, so images land in the db too.
     hl.exec_cmd("wl-paste --watch cliphist store > /dev/null")
-    hl.exec_cmd("hyprctl setcursor capitaine-cursors-light 48")
+    hl.exec_cmd("hyprctl setcursor McMojave-cursors 90")
     hl.exec_cmd("systemctl --user start hyprpolkitagent")
 end)
 
@@ -37,7 +37,7 @@ local reloadBar       = "pkill -x qs; sleep 1; qs"
     -- over the app icon, and notify-send's -i sets the image-path hint. If the
     -- file is ever missing the card falls back to the app icon and the slot
     -- stays empty, so the layout is still exercisable without it.
-    local testNotif       = "notify-send -t 10000 -i ~/.config/quickshell/avatar.png 'SUPER+N test' 'This body runs long on purpose so the two-line clamp has something to cut, and every card stays exactly the same size no matter how much text arrives.'"
+local testNotif       = "notify-send -t 10000 -i ~/.config/quickshell/avatar.png 'SUPER+N test' 'This body runs long on purpose so the two-line clamp has something to cut, and every card stays exactly the same size no matter how much text arrives.'"
 local powermenu       = "pkill -SIGUSR2 rofi; rofi -show menu -modi \"menu:~/.config/rofi/custom/powermenu.sh\" -theme \"~/.config/rofi/custom/powermenu.rasi\""
 local wallpapermenu   = "pkill -SIGUSR2 rofi; rofi -show wallpaper -modi \"wallpaper:~/.config/rofi/custom/wallpapermenu.sh\" -theme \"~/.config/rofi/custom/wallpapermenu.rasi\" -show-icons"
 

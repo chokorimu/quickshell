@@ -23,9 +23,8 @@ hl.monitor({
 -------------------------------
 
 -- hyprcursor
-hl.env("XCURSOR_SIZE", "32")
-hl.env("HYPRCURSOR_SIZE", "32")
-hl.env("HYPRCURSOR_THEME", "capitaine-cursors-light")
+hl.env("XCURSOR_THEME", "McMojave-cursors")
+hl.env("XCURSOR_SIZE", "90")
 
 -- nvidia (drop these two lines on non-nvidia systems)
 hl.env("LIBVA_DRIVER_NAME", "nvidia")
@@ -39,6 +38,7 @@ hl.env("__GLX_VENDOR_LIBRARY_NAME", "nvidia")
 hl.config({
     general = {
         layout = "dwindle",
+        hover_icon_on_border = false
     },
 
     scrolling = {
