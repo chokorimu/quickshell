@@ -3,13 +3,39 @@
   "mcp": {
     "figcraft": {
       "type": "local",
-      "command": ["figcraft-cli", "mcp"]
+      "command": [
+        "figcraft-cli",
+        "mcp"
+      ]
     },
     "servers": {
       "figma": {
         "type": "remote",
         "url": "https://mcp.figma.com/mcp"
+      },
+      "browse": {
+        "type": "local",
+        "command": [
+          "/home/chokorimu/.local/bin/browse",
+          "mcp"
+        ],
+        "cwd": "/home/chokorimu",
+        "pool": true,
+        "environment": {
+          "OPENCODE_BROWSER_RUNTIME": "auto-update"
+        }
       }
+    },
+    "pencil": {
+      "command": [
+        "/home/chokorimu/.vscode/extensions/highagency.pencildev-0.6.87/out/mcp-server-linux-x64",
+        "--app",
+        "visual_studio_code",
+        "--agent",
+        "openCodeCLI"
+      ],
+      "enabled": true,
+      "type": "local"
     }
   },
   "provider": {
@@ -17,7 +43,7 @@
       "npm": "@ai-sdk/openai-compatible",
       "name": "tig",
       "options": {
-        "baseURL": "https://api.trustisgold.web.id/v1"
+        "baseURL": "https://router.trustisgold.web.id/v1"
       },
       "models": {
         "tig/step-5-unrestricted": {
@@ -25,6 +51,9 @@
         },
         "tig/deepseek-unrestricted": {
           "name": "deepseek-unrestricted"
+        },
+        "tig/deepseek-v4.1-flash-1017": {
+          "name": "deepseek-v4.1-flash-1017"
         },
         "tig/step-5-preview": {
           "name": "step-5-preview"
@@ -40,6 +69,9 @@
         },
         "tig/minimax-m2.7": {
           "name": "minimax-m2.7"
+        },
+        "tig/muse-ember-1.1": {
+          "name": "muse-ember-1.1"
         }
       }
     },
@@ -59,11 +91,14 @@
       "npm": "@ai-sdk/openai-compatible",
       "name": "gutsai",
       "options": {
-        "baseURL": "https://api.gutsai.id/v1"
+        "baseURL": "https://api.gutsverse.com/v1"
       },
       "models": {
         "deepseek-v4.1-flash": {
           "name": "deepseek-v4.1-flash"
+        },
+        "deepseek-v4.1-flash-1017:free": {
+          "name": "deepseek-v4.1-flash-1017:free"
         }
       }
     },
