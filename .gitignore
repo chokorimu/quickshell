@@ -16,3 +16,6 @@ opencode/.config/opencode/service.json
 
 # OS / editor junk
 *.swp
+
+# graphify knowledge graph — regenerated locally (see graphify-out/)
+graphify-out/

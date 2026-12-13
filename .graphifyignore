@@ -1,0 +1,4 @@
+# Prevent graphify from re-ingesting its own output on rebuilds.
+# (.gitignore already excludes graphify-out/ from version control;
+#  this keeps the scanner out regardless of ignore-file configuration.)
+graphify-out/
