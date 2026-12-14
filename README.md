@@ -1,6 +1,6 @@
 # quickshell-theme
 
-whole-desktop dotfiles: the quickshell shell plus hyprland, matugen and the apps around them. every top-level directory is a stow package.
+whole-desktop dotfiles: the quickshell shell plus hyprland, matugen and the apps around them. every directory under `src/` is a stow package.
 
 ## packages
 
@@ -13,6 +13,7 @@ whole-desktop dotfiles: the quickshell shell plus hyprland, matugen and the apps
 | `kitty` `cava` `btop` `fastfetch` | terminal, audio visualiser, system monitor, fetch |
 | `bash` `zsh` | shell rc files |
 | `OpenTabletDriver` | tablet profile |
+| `opencode` | OpenCode config, plugins and skills |
 
 ## install
 
@@ -21,7 +22,7 @@ whole-desktop dotfiles: the quickshell shell plus hyprland, matugen and the apps
 ./install.sh hypr quickshell  # named packages only
 ```
 
-stow-based; conflicts are backed up to `~/.dotfiles-backup-<timestamp>/`. pre-existing symlinks must be removed by hand first. never `stow .` — the repo root is not a package.
+stow-based; conflicts are backed up to `~/.dotfiles-backup-<timestamp>/`. pre-existing symlinks must be removed by hand first. never `stow .` — the repo root is not a package; stow runs with `--dir=src`.
 
 ## run
 
@@ -79,7 +80,7 @@ degrades rather than dies.
 
 ### keybind targets
 
-in `hypr/.config/hypr/keybinds.lua`, but these are your apps rather than the shell's requirements: `discord`, `google-chrome-stable`, `thunar`, `otd-daemon` (opentabletdriver).
+in `src/hypr/.config/hypr/keybinds.lua`, but these are your apps rather than the shell's requirements: `discord`, `google-chrome-stable`, `thunar`, `otd-daemon` (opentabletdriver).
 
 ## notes
 

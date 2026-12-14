@@ -2,13 +2,13 @@
 .DS_Store
 
 # Personal wallpapers — large binaries, kept local (see README)
-rofi/.config/rofi/wallpapers/
+src/rofi/.config/rofi/wallpapers/
 # Avatar picked through the island's session page — runtime user data
-quickshell/.config/quickshell/avatar.png
+src/quickshell/.config/quickshell/avatar.png
 # opencode's server password — a credential, kept local. The rest of
 # the package (opencode.json, cli.json) is tracked; this file stays on
 # disk so stow still deploys it.
-opencode/.config/opencode/service.json
+src/opencode/.config/opencode/service.json
 
 # Backup files
 *.bak

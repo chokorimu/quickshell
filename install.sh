@@ -3,8 +3,10 @@
 # install.sh — deploy these dotfiles with GNU Stow
 #
 # This repo is the whole desktop: the Quickshell shell plus Hyprland,
-# matugen and the apps around them. Every top-level directory is a stow
-# package containing .config/<app>/ (or a dotfile at its root).
+# matugen and the apps around them. Every directory under src/ is a stow
+# package containing .config/<app>/ (or a dotfile at its root); the repo
+# root itself holds docs, the design board and this script, none of which
+# ever reaches $HOME.
 #
 # Usage:
 #   ./install.sh              # stow every package
@@ -15,7 +17,7 @@
 # SYMLINKS are not backed up — remove them by hand first.
 #
 # After stowing, matugen's five output files (see
-# matugen/.config/matugen/config.toml) are marked skip-worktree so the
+# src/matugen/.config/matugen/config.toml) are marked skip-worktree so the
 # palettes matugen regenerates on every wallpaper pick never show up as
 # repo changes. They stay tracked — stow deploys them and the apps read
 # them before matugen has ever run — the repo just holds their seed
@@ -26,7 +28,7 @@ set -euo pipefail
 REPO_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 BACKUP_DIR="$HOME/.dotfiles-backup-$(date +%Y%m%d-%H%M%S)"
 
-ALL_PACKAGES=(quickshell hypr rofi kitty cava btop fastfetch matugen bash zsh OpenTabletDriver)
+ALL_PACKAGES=(quickshell hypr rofi kitty cava btop fastfetch matugen bash zsh OpenTabletDriver opencode)
 
 PACKAGES=("$@")
 [ ${#PACKAGES[@]} -eq 0 ] && PACKAGES=("${ALL_PACKAGES[@]}")
@@ -39,8 +41,8 @@ if ! command -v stow >/dev/null 2>&1; then
 fi
 
 for pkg in "${PACKAGES[@]}"; do
-    if [ ! -d "$REPO_DIR/$pkg" ]; then
-        echo "error: no package '$pkg' in $REPO_DIR" >&2
+    if [ ! -d "$REPO_DIR/src/$pkg" ]; then
+        echo "error: no package '$pkg' in $REPO_DIR/src" >&2
         exit 1
     fi
 done
@@ -153,8 +155,8 @@ for pkg in "${PACKAGES[@]}"; do
     echo "==> $pkg"
 
     # Dry-run first. On conflict, move the offending real files aside.
-    if ! stow --dir="$REPO_DIR" --target="$HOME" --no --verbose=1 "$pkg" >/dev/null 2>&1; then
-        conflicts=$(stow --dir="$REPO_DIR" --target="$HOME" --no --verbose=1 "$pkg" 2>&1 \
+    if ! stow --dir="$REPO_DIR/src" --target="$HOME" --no --verbose=1 "$pkg" >/dev/null 2>&1; then
+        conflicts=$(stow --dir="$REPO_DIR/src" --target="$HOME" --no --verbose=1 "$pkg" 2>&1 \
             | sed -n 's/.*over existing target \(.*\) since.*/\1/p' || true)
 
         if [ -n "$conflicts" ]; then
@@ -170,13 +172,13 @@ for pkg in "${PACKAGES[@]}"; do
         fi
     fi
 
-    stow --dir="$REPO_DIR" --target="$HOME" --restow "$pkg"
+    stow --dir="$REPO_DIR/src" --target="$HOME" --restow "$pkg"
 done
 
 # --- matugen outputs: tracked, but their changes ignored --------------------
 #
 # matugen rewrites five files on every wallpaper pick — its output_paths in
-# matugen/.config/matugen/config.toml. They have to stay in the repo: stow
+# src/matugen/.config/matugen/config.toml. They have to stay in the repo: stow
 # deploys them and the apps read them before matugen has ever run, so the
 # repo holds the seed content. What they hold after that is a runtime
 # artifact, so they are marked skip-worktree and git leaves the working-tree
@@ -189,11 +191,11 @@ done
 # rather than failing the install.
 
 MATUGEN_OUTPUTS=(
-    quickshell/.config/quickshell/Theme/Colors.qml
-    hypr/.config/hypr/config/colors.lua
-    kitty/.config/kitty/custom.conf
-    cava/.config/cava/themes/custom
-    rofi/.config/rofi/colors.rasi
+    src/quickshell/.config/quickshell/Theme/Colors.qml
+    src/hypr/.config/hypr/config/colors.lua
+    src/kitty/.config/kitty/custom.conf
+    src/cava/.config/cava/themes/custom
+    src/rofi/.config/rofi/colors.rasi
 )
 
 if [ -d "$REPO_DIR/.git" ] && command -v git >/dev/null 2>&1; then
