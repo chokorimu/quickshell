@@ -173,10 +173,11 @@ Singleton {
         for (var j = 0; j < list.length; j++) {
             var n = list[j]
             n.secured = n.security.length > 0
-            // 802.1X is WPA-Enterprise: it needs an identity, a
-            // password and usually a CA, which this page does not
-            // collect. The row says so instead of opening a password
-            // prompt that could not possibly succeed.
+            // 802.1X is WPA-Enterprise: it needs an identity and a
+            // password before anything can be tried, so the page's
+            // enterprise panel asks for them and the service writes a
+            // profile (PEAP/MSCHAPv2 or TTLS/PAP). The row only says
+            // "Enterprise" so the extra form is expected when it opens.
             n.enterprise = n.security.indexOf("802.1X") >= 0
             n.saved = root.saved.indexOf(n.ssid) >= 0
         }
@@ -199,9 +200,18 @@ Singleton {
     // trace.
     property var actionQueue: []
     property string actionKind: ""
+    // the argv lists still to run for the action in flight. Adding an
+    // enterprise profile and bringing it up are two nmcli calls — the
+    // `device wifi connect` one-liner only takes a passphrase, not
+    // 802.1X settings — so an action is a short script, not a command.
+    property var actionSteps: []
 
     function runAction(cmd, kind, label) {
-        actionQueue = actionQueue.concat([{ command: cmd, kind: kind, label: label }])
+        runSteps([cmd], kind, label)
+    }
+
+    function runSteps(steps, kind, label) {
+        actionQueue = actionQueue.concat([{ steps: steps, kind: kind, label: label }])
         drainActions()
     }
 
@@ -214,7 +224,16 @@ Singleton {
         // the page shows "Connecting…" on the row, so the label is the
         // SSID for a connect and the profile name for everything else
         connecting = a.label
-        actionProc.command = a.command
+        actionSteps = a.steps
+        runNextStep()
+    }
+
+    function runNextStep() {
+        if (actionSteps.length === 0)
+            return
+        var cmd = actionSteps[0]
+        actionSteps = actionSteps.slice(1)
+        actionProc.command = cmd
         actionProc.running = true
     }
 
@@ -235,6 +254,44 @@ Singleton {
         lastError = ""
         runAction(["nmcli", "--wait", "30", "connection", "up", "id", name],
                   "connect", name)
+    }
+
+    // Enterprise (802.1X) needs a profile: the `device wifi connect`
+    // one-liner above only takes a passphrase, with nowhere to put an
+    // identity. PEAP/MSCHAPv2 and TTLS/PAP cover the campus and
+    // corporate networks this page meets; a client certificate is not
+    // something a password panel can ask for.
+    //
+    // `verify` turns on the check against the system CA store (eduroam's
+    // CAT installs there). It is off by default because most private
+    // CAs are not installed, and with neither a CA nor system-ca-certs
+    // nmcli accepts the server as it is — which is what lets a first
+    // connect work on a network nobody has provisioned for.
+    function connectEnterprise(ssid, identity, password, method, verify) {
+        var props = [
+            "wifi-sec.key-mgmt", "wpa-eap",
+            "802-1x.eap", method,
+            "802-1x.phase2-auth", method === "ttls" ? "pap" : "mschapv2",
+            "802-1x.identity", identity,
+            "802-1x.password", password,
+            "802-1x.system-ca-certs", verify ? "yes" : "no"
+        ]
+        // a saved profile keeps its UUID and the options that are not
+        // credentials (autoconnect, hidden, MAC); only the 802.1X fields
+        // need rewriting when a password is corrected
+        var first
+        if (root.saved.indexOf(ssid) >= 0) {
+            first = ["nmcli", "connection", "modify", "id", ssid].concat(props)
+        } else {
+            first = ["nmcli", "connection", "add", "type", "wifi",
+                     "con-name", ssid,
+                     "ifname", root.device.length > 0 ? root.device : "*",
+                     "ssid", ssid].concat(props)
+        }
+        lastError = ""
+        runSteps([first,
+                  ["nmcli", "--wait", "30", "connection", "up", "id", ssid]],
+                 "connect", ssid)
     }
 
     function disconnectWifi() {
@@ -264,6 +321,18 @@ Singleton {
                 || t.indexOf("802-11-wireless-security") >= 0)
             return "Wrong password"
         var lower = t.toLowerCase()
+        // 802.1X has two failure families of its own: the server would
+        // not prove who it is, or it did and the credentials were no
+        // good. Keep them apart — "Wrong password" for a rejected CA
+        // sends the user to retype a password that was never the issue.
+        if (lower.indexOf("certificate") >= 0
+                || lower.indexOf("tls") >= 0
+                || lower.indexOf("ca cert") >= 0)
+            return "Certificate rejected"
+        if (lower.indexOf("802.1x") >= 0
+                || lower.indexOf("802-1x") >= 0
+                || lower.indexOf("authentication") >= 0)
+            return "Authentication failed"
         if (lower.indexOf("timeout") >= 0 || lower.indexOf("timed out") >= 0)
             return "Timed out"
         if (t.indexOf("No network with SSID") >= 0)
@@ -422,10 +491,17 @@ Singleton {
         id: actionProc
         stderr: StdioCollector { id: actionErr }
         onExited: (code) => {
+            // an enterprise connect writes its profile first and brings
+            // it up second; only the second one can say "connected"
+            if (code === 0 && root.actionSteps.length > 0) {
+                root.runNextStep()
+                return
+            }
             if (code !== 0)
                 root.lastError = root.explain(actionErr.text)
             else
                 root.lastError = ""
+            root.actionSteps = []
             root.connecting = ""
             root.actionKind = ""
             // whatever just happened changed the world: the readouts,

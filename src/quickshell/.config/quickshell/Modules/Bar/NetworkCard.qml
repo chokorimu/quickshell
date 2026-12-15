@@ -15,17 +15,22 @@
 // Saved / the security type (Open for an open network). Clicking a
 // row connects, disconnects, brings a saved profile back up, or — for
 // an unsaved secured network — swaps the list for the password panel
-// over the same box. Saved rows carry a trash glyph after a hairline
-// separator: the notification row's own trailing action.
+// over the same box. An 802.1X (enterprise) network gets the same
+// panel with an identity field and two small options on its header:
+// the EAP method (PEAP/MSCHAPv2 or TTLS/PAP) and whether the server
+// certificate is checked against the system CA store. Saved rows carry
+// a trash glyph after a hairline separator: the notification row's own
+// trailing action.
 //
-// The password panel is the one place in the shell that asks for the
-// keyboard. A layer surface cannot receive keys at keyboardFocus
-// None, so Bar.qml raises `keyboardActive` and shell.qml flips the
-// bar window to WlrKeyboardFocus.Exclusive — the mechanism the
-// launcher already proved on an already-mapped surface (see its
-// keyboardFocus comment). The flip is tied to the panel, not to the
-// page: a hover-opened island must not take the keyboard away from
-// the desktop, but a field the user just clicked into must.
+// The credential panel is one of the two places in the shell that
+// ask for the keyboard (the session page's SUPER+L route is the
+// other). A layer surface cannot receive keys at keyboardFocus None,
+// so Bar.qml raises `keyboardActive` and shell.qml flips the bar
+// window to WlrKeyboardFocus.Exclusive — the mechanism the launcher
+// already proved on an already-mapped surface (see its keyboardFocus
+// comment). The flip is tied to the panel, not to the page: a
+// hover-opened island must not take the keyboard away from the
+// desktop, but a field the user just clicked into must.
 //
 // No MouseArea in here takes hover: a hover-enabled area would steal
 // cardZone's hover in Bar.qml and collapse the island under a resting
@@ -46,9 +51,23 @@ Item {
     // the bar window's keyboard interactivity, so an empty SSID means
     // the shell never holds the keyboard.
     property string pendingSsid: ""
+    // an 802.1X network needs the identity field and the two header
+    // options; a WPA-PSK one needs neither
+    property bool pendingEnterprise: false
     property bool revealPassword: false
+    // PEAP/MSCHAPv2 covers campuses and most corporate networks;
+    // TTLS/PAP is the other common pair. Both are one-tap choices on
+    // the panel's header, the radio pill's idiom.
+    property string eapMethod: "peap"
+    // off by default: an unprovisioned private CA would otherwise fail
+    // the handshake, and nmcli only validates what it is told to
+    property bool verifyCa: false
     readonly property bool keyboardActive: pendingSsid.length > 0
     readonly property bool busy: Network.connecting.length > 0
+    // a username is the one field nmcli cannot do without; Connect
+    // stays dim until there is one, the way the Rescan pill dims
+    readonly property bool canSubmit: !pendingEnterprise
+        || identityInput.text.replace(/^\s+|\s+$/g, "").length > 0
 
     // The way out. This is the island's only sub-page — the picker is
     // reached from the notifications page's Wi-Fi tile rather than
@@ -58,9 +77,13 @@ Item {
     // `pickerRequested` uses on the way in.
     signal backRequested()
 
-    function openPanel(ssid) {
+    function openPanel(ssid, enterprise) {
         wifiPage.pendingSsid = ssid
+        wifiPage.pendingEnterprise = enterprise === true
         wifiPage.revealPassword = false
+        wifiPage.eapMethod = "peap"
+        wifiPage.verifyCa = false
+        identityInput.text = ""
         passwordInput.text = ""
         Network.lastError = ""
         // The window is flipping to Exclusive in the same turn, and
@@ -68,32 +91,46 @@ Item {
         // breath, so this is the proven shape. The retry below covers
         // the case where the compositor commits the interactivity a
         // frame late and the request lands first.
-        passwordInput.forceActiveFocus()
+        if (wifiPage.pendingEnterprise)
+            identityInput.forceActiveFocus()
+        else
+            passwordInput.forceActiveFocus()
         focusRetry.restart()
     }
 
     function closePanel() {
         wifiPage.pendingSsid = ""
+        wifiPage.pendingEnterprise = false
         wifiPage.revealPassword = false
+        identityInput.text = ""
         passwordInput.text = ""
     }
 
     function submitPassword() {
         if (wifiPage.pendingSsid.length === 0 || wifiPage.busy)
             return
-        Network.connectTo(wifiPage.pendingSsid, passwordInput.text)
+        if (!wifiPage.canSubmit)
+            return
+        if (wifiPage.pendingEnterprise) {
+            Network.connectEnterprise(wifiPage.pendingSsid,
+                identityInput.text.replace(/^\s+|\s+$/g, ""),
+                passwordInput.text, wifiPage.eapMethod, wifiPage.verifyCa)
+        } else {
+            Network.connectTo(wifiPage.pendingSsid, passwordInput.text)
+        }
     }
 
-    // one retry, only if the field did not take: a second
-    // forceActiveFocus while it is already active would be harmless,
-    // but the guard keeps it from fighting a user who tabbed away
+    // one retry, only if neither field took: a second forceActiveFocus
+    // while one is already active would be harmless, but the guard
+    // keeps it from fighting a user who tabbed to the other field
     Timer {
         id: focusRetry
         interval: 80
         onTriggered: {
             if (wifiPage.visible && wifiPage.keyboardActive
-                    && !passwordInput.activeFocus)
-                passwordInput.forceActiveFocus()
+                    && !identityInput.activeFocus && !passwordInput.activeFocus)
+                (wifiPage.pendingEnterprise ? identityInput : passwordInput)
+                    .forceActiveFocus()
         }
     }
 
@@ -112,11 +149,6 @@ Item {
 
     // ---- row actions -----------------------------------------------------
     function rowClicked(n) {
-        // an enterprise network needs an identity and usually a CA,
-        // which this page does not collect — the row says Enterprise
-        // instead of opening a prompt that could not succeed
-        if (n.enterprise)
-            return
         // one action at a time: a second connect queued behind a 30s
         // one would fire minutes later out of nowhere
         if (wifiPage.busy)
@@ -125,8 +157,12 @@ Item {
             Network.disconnectWifi()
         } else if (n.saved) {
             Network.connectSaved(n.ssid)
+        } else if (n.enterprise) {
+            // the profile holds the identity, the password and the CA
+            // options, none of which `device wifi connect` can carry
+            wifiPage.openPanel(n.ssid, true)
         } else if (n.secured) {
-            wifiPage.openPanel(n.ssid)
+            wifiPage.openPanel(n.ssid, false)
         } else {
             Network.connectTo(n.ssid, "")
         }
@@ -505,10 +541,13 @@ Item {
                             return "Connected"
                         if (wifiPage.busy && Network.connecting === modelData.ssid)
                             return "Connecting…"
-                        if (modelData.enterprise)
-                            return "Enterprise"
+                        // saved before the security type: a saved
+                        // enterprise profile connects with one click,
+                        // and that is the part worth saying
                         if (modelData.saved)
                             return "Saved"
+                        if (modelData.enterprise)
+                            return "Enterprise"
                         return modelData.secured ? modelData.security : "Open"
                     }
                     color: modelData.active && Network.connected
@@ -566,8 +605,7 @@ Item {
                     // declared before this one, so this one sits on top —
                     // inset it past the trash box instead
                     anchors.rightMargin: forgetGlyph.visible ? 34 : 0
-                    cursorShape: modelData.enterprise ? Qt.ArrowCursor : Qt.PointingHandCursor
-                    enabled: !modelData.enterprise
+                    cursorShape: Qt.PointingHandCursor
                     onClicked: wifiPage.rowClicked(modelData)
                 }
 
@@ -610,11 +648,17 @@ Item {
 
         // ---- the password panel --------------------------------------
         // Covers the label row and the list rather than floating over
-        // half of them: while a password is being typed, the thing the
-        // card is doing is this one field. Cancel and Connect sit on
-        // the panel's floor, the primary action in the accent and the
-        // way out on the card's own surface (a cardHighlight pill on a
+        // half of them: while credentials are being typed, the thing the
+        // card is doing is this one form. Cancel and Connect sit on the
+        // panel's floor, the primary action in the accent and the way
+        // out on the card's own surface (a cardHighlight pill on a
         // cardHighlight plate would be invisible).
+        //
+        // An enterprise network gets one more field and two options in
+        // the header, where there is room beside the caption: the EAP
+        // method (the pill cycles PEAP/MSCHAPv2 and TTLS/PAP) and the
+        // certificate check, which wears the accent when it is on —
+        // the radio pill's own language.
         Rectangle {
             id: passwordPanel
             anchors.fill: parent
@@ -628,10 +672,79 @@ Item {
                 anchors.topMargin: 16
                 anchors.left: parent.left
                 anchors.leftMargin: 16
-                text: "Connect to"
+                anchors.right: caPill.left
+                anchors.rightMargin: 8
+                text: wifiPage.pendingEnterprise
+                    ? "Enterprise network" : "Connect to"
                 color: Theme.cardDim
                 font.family: Theme.barFontFamily
                 font.pixelSize: 12
+                elide: Text.ElideRight
+            }
+
+            // the method: one tap cycles the pair, so there is no
+            // dropdown to open and misplace on a 259px panel
+            Rectangle {
+                id: methodPill
+                visible: wifiPage.pendingEnterprise
+                anchors.right: caPill.left
+                anchors.rightMargin: 8
+                anchors.verticalCenter: panelCaption.verticalCenter
+                height: 20
+                width: methodLabel.implicitWidth + 20
+                radius: 10
+                color: Theme.cardBackground
+
+                Text {
+                    id: methodLabel
+                    anchors.centerIn: parent
+                    text: wifiPage.eapMethod === "ttls" ? "TTLS" : "PEAP"
+                    color: Theme.cardForeground
+                    font.family: Theme.barFontFamily
+                    font.pixelSize: 11
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        wifiPage.eapMethod = wifiPage.eapMethod === "ttls"
+                            ? "peap" : "ttls"
+                        passwordInput.forceActiveFocus()
+                    }
+                }
+            }
+
+            Rectangle {
+                id: caPill
+                visible: wifiPage.pendingEnterprise
+                anchors.right: parent.right
+                anchors.rightMargin: 16
+                anchors.verticalCenter: panelCaption.verticalCenter
+                height: 20
+                width: caLabel.implicitWidth + 20
+                radius: 10
+                color: wifiPage.verifyCa
+                    ? Theme.cardAccent : Theme.cardBackground
+
+                Text {
+                    id: caLabel
+                    anchors.centerIn: parent
+                    text: "Verify CA"
+                    color: wifiPage.verifyCa
+                        ? Theme.cardAccentOn : Theme.cardDim
+                    font.family: Theme.barFontFamily
+                    font.pixelSize: 11
+                }
+
+                MouseArea {
+                    anchors.fill: parent
+                    cursorShape: Qt.PointingHandCursor
+                    onClicked: {
+                        wifiPage.verifyCa = !wifiPage.verifyCa
+                        passwordInput.forceActiveFocus()
+                    }
+                }
             }
 
             Text {
@@ -650,10 +763,61 @@ Item {
                 elide: Text.ElideRight
             }
 
+            // ---- the identity ------------------------------------
+            // 802.1X wants the account, not the network's passphrase:
+            // an email for eduroam, a domain account for a company.
+            Rectangle {
+                id: identityField
+                visible: wifiPage.pendingEnterprise
+                anchors.top: panelSsid.bottom
+                anchors.topMargin: 12
+                anchors.left: parent.left
+                anchors.leftMargin: 16
+                anchors.right: parent.right
+                anchors.rightMargin: 16
+                height: 44
+                radius: 8
+                color: Theme.cardBackground
+
+                TextInput {
+                    id: identityInput
+                    anchors.fill: parent
+                    anchors.leftMargin: 12
+                    anchors.rightMargin: 12
+                    verticalAlignment: TextInput.AlignVCenter
+                    color: Theme.cardForeground
+                    selectionColor: Theme.cardAccent
+                    selectedTextColor: Theme.cardAccentOn
+                    font.family: Theme.barFontFamily
+                    font.pixelSize: 14
+                    clip: true
+                    // Tab walks to the password field and Shift+Tab
+                    // back; Enter on the account name does the same,
+                    // so the form reads top to bottom
+                    KeyNavigation.tab: passwordInput
+                    onAccepted: passwordInput.forceActiveFocus()
+                    Keys.onEscapePressed: function (event) {
+                        event.accepted = true
+                        wifiPage.closePanel()
+                    }
+                }
+
+                Text {
+                    anchors.left: identityInput.left
+                    anchors.verticalCenter: parent.verticalCenter
+                    text: "Username"
+                    visible: identityInput.text.length === 0
+                    color: Theme.cardDim
+                    font.family: Theme.barFontFamily
+                    font.pixelSize: 14
+                }
+            }
+
             Rectangle {
                 id: field
-                anchors.top: panelSsid.bottom
-                anchors.topMargin: 14
+                anchors.top: wifiPage.pendingEnterprise
+                    ? identityField.bottom : panelSsid.bottom
+                anchors.topMargin: wifiPage.pendingEnterprise ? 8 : 14
                 anchors.left: parent.left
                 anchors.leftMargin: 16
                 anchors.right: parent.right
@@ -788,21 +952,24 @@ Item {
                 height: 28
                 width: connectLabel.implicitWidth + 28
                 radius: 8
-                color: Theme.cardAccent
+                color: wifiPage.canSubmit
+                    ? Theme.cardAccent : Theme.cardBackground
 
                 Text {
                     id: connectLabel
                     anchors.centerIn: parent
                     text: wifiPage.busy ? "Connecting…" : "Connect"
-                    color: Theme.cardAccentOn
+                    color: wifiPage.canSubmit
+                        ? Theme.cardAccentOn : Theme.cardDim
                     font.family: Theme.barFontFamily
                     font.pixelSize: 12
                 }
 
                 MouseArea {
                     anchors.fill: parent
-                    cursorShape: Qt.PointingHandCursor
-                    enabled: !wifiPage.busy
+                    cursorShape: wifiPage.canSubmit
+                        ? Qt.PointingHandCursor : Qt.ArrowCursor
+                    enabled: !wifiPage.busy && wifiPage.canSubmit
                     onClicked: wifiPage.submitPassword()
                 }
             }
