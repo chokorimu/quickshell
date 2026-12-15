@@ -112,7 +112,7 @@ The pill holds media, usage, session, workspaces + clock, network/volume/memory/
 **Opening logic**
 - Opens after `hoverOpenDelay` (150ms) of resting hover; closes after `collapseGrace` (350ms), restarted only if the card was actually open (else a flick opens it).
 - `expanded` = settled hover (unless `keyboardDismissed`) / grace / `sessionPinned`, suppressed while the workspace switcher shows. If already open when the cursor arrives, skip the dwell.
-- SUPER+L → `qs ipc call island session` (pinned until the cursor arrives). Rofi powermenu is SUPER+SHIFT+L. No ESC: the bar never takes focus (except the Wi-Fi password).
+- SUPER+L → `qs ipc call island session` (pinned until the cursor arrives). Rofi powermenu is SUPER+SHIFT+L. No ESC: the bar never takes focus except the Wi-Fi password and SUPER+L's session page.
 - `islandPage` survives the collapse and resets to `media` when fully closed.
 
 **Animation and geometry**
@@ -139,6 +139,7 @@ The pill holds media, usage, session, workspaces + clock, network/volume/memory/
 - List style: `cardHighlight` plate r10, faint 2px `cardDim` (0.1) dividers, none on the last row, no scrollbar (partial row hints scroll).
 - Sliders: local value while dragging, writes throttled to 100ms.
 - **Session power cells are hold-to-activate (800ms).** Release/leave cancels, and hiding the card **must** `cancelHold()` every cell, or a hidden animation can still shut the machine down. Light cells from `containsMouse`, clear hover on hide.
+- **Session keyboard route:** SUPER+L's pin selects the first cell and takes `keyboardFocus` Exclusive (`SessionCard.keyboardActive` → `Bar.keyboardActive` → `shell.qml`). Left/Up and Right/Down walk the row (wrapped), holding Space/Return runs the same 800ms ring on the selected cell; releasing early (or moving the selection) cancels. A mouse press takes the hold over from a key that is still down. Losing `activeFocus` cancels the hold. The pin releasing on cursor arrival ends the keyboard mode, so a hover-opened session page never holds the keyboard.
 - **Network:** keyboard goes Exclusive only while the password panel is open (`keyboardActive` → `shell.qml`, also holds the island open). Enterprise rows are inert. Block connects while one is in flight.
 - **Displays:** read `hyprctl monitors all -j` (includes disabled/mirrored outputs); write via `hl.monitor`, only changed fields; offer only listed modes (unsupported ones fall back silently); rotations 0–3 only; validate output names; **never disable the last active display**; `mirrorOf` is the source's ID as a string; `mirror=""` unmirrors. Keep dropdown data stable across the 2s poll. Put open-dropdown `z` on the row.
 - **Capture:** `hyprshot` (`-z` for region only) into `~/Pictures/Screenshots/`, `-f` name with `-2` suffixes; ignore exit code; dismiss the island first. `animations.lua` disables `layers`, `fadeLayersIn`, `fadeLayersOut` so the freeze doesn't animate. OBS record/stream was removed (use its tray menu).

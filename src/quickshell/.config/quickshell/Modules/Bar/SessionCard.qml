@@ -54,6 +54,137 @@ Item {
     property int hoveredCell: -1
     readonly property bool hovered: hoveredCell >= 0
 
+    // The keyboard route: SUPER+L opens this page from the keyboard with
+    // the cursor nowhere near it, so the first power cell is selected and
+    // the arrow keys walk the row. The pin — not merely the page — gates
+    // this, so a hover-opened card never takes keys away from the desktop
+    // (the wifi password panel's own rule). Bar.qml binds it to
+    // `islandPage === "session" && sessionPinned`; releasing the pin (the
+    // cursor arriving) hands the keyboard back and leaves the page up.
+    property bool keyboardMode: false
+    readonly property bool keyboardActive: keyboardMode
+
+    // Which cell the arrow keys sit on, -1 when the keyboard route is off.
+    // The cell renders it exactly like the hover fill, so "selected" is
+    // one more way of lighting the same control.
+    property int selectedCell: -1
+
+    // The cell a held Space/Return is tracing the ring on, -1 for none.
+    // Kept apart from selectedCell so a hold that fires cannot leave the
+    // keyboard latched to a cell it no longer owns.
+    property int keyboardHeldCell: -1
+
+    function moveSelection(delta) {
+        if (powerCells.count === 0)
+            return
+        endKeyboardHold()
+        selectedCell = (selectedCell + delta + powerCells.count)
+            % powerCells.count
+    }
+
+    function beginKeyboardHold() {
+        if (selectedCell < 0 || keyboardHeldCell >= 0)
+            return
+        var c = powerCells.itemAt(selectedCell)
+        if (!c)
+            return
+        cancelMouseHolds()
+        keyboardHeldCell = selectedCell
+        c.beginHold()
+    }
+
+    function endKeyboardHold() {
+        if (keyboardHeldCell < 0)
+            return
+        var c = powerCells.itemAt(keyboardHeldCell)
+        if (c)
+            c.cancelHold()
+        keyboardHeldCell = -1
+    }
+
+    // Only one hold ever runs: a key held on one cell and a press on
+    // another would otherwise trace two rings, and both would fire.
+    function cancelMouseHolds() {
+        for (var i = 0; i < powerCells.count; i++) {
+            var c = powerCells.itemAt(i)
+            if (c)
+                c.cancelHold()
+        }
+    }
+
+    // A layer surface only receives keys once shell.qml has flipped the
+    // window to Exclusive, and the compositor can commit that a frame
+    // after this item asks. NetworkCard's password field solves the same
+    // race with one retry; do the same so the first arrow key is not a
+    // lost keystroke.
+    onKeyboardModeChanged: {
+        if (keyboardMode) {
+            selectedCell = 0
+            sessionCard.forceActiveFocus()
+            keyboardFocusRetry.restart()
+        } else {
+            selectedCell = -1
+            endKeyboardHold()
+        }
+    }
+
+    Timer {
+        id: keyboardFocusRetry
+        interval: 80
+        onTriggered: {
+            if (sessionCard.keyboardMode && !sessionCard.activeFocus)
+                sessionCard.forceActiveFocus()
+        }
+    }
+
+    focus: keyboardMode
+
+    // A hold must not outlive the keyboard: if the compositor takes focus
+    // away mid-hold, the ring stops where it is rather than firing a
+    // power action nobody is still holding.
+    onActiveFocusChanged: if (!activeFocus) endKeyboardHold()
+
+    Keys.onPressed: (event) => {
+        if (!sessionCard.keyboardMode)
+            return
+        // auto-repeat would restart the ring on every tick: one press is
+        // one hold, and the release is what ends it
+        if (event.isAutoRepeat) {
+            if (event.key === Qt.Key_Left || event.key === Qt.Key_Right
+                    || event.key === Qt.Key_Up || event.key === Qt.Key_Down
+                    || event.key === Qt.Key_Space || event.key === Qt.Key_Return
+                    || event.key === Qt.Key_Enter)
+                event.accepted = true
+            return
+        }
+        switch (event.key) {
+        case Qt.Key_Left:
+        case Qt.Key_Up:
+            sessionCard.moveSelection(-1)
+            event.accepted = true
+            break
+        case Qt.Key_Right:
+        case Qt.Key_Down:
+            sessionCard.moveSelection(1)
+            event.accepted = true
+            break
+        case Qt.Key_Space:
+        case Qt.Key_Return:
+        case Qt.Key_Enter:
+            sessionCard.beginKeyboardHold()
+            event.accepted = true
+            break
+        }
+    }
+
+    Keys.onReleased: (event) => {
+        if (event.key === Qt.Key_Space || event.key === Qt.Key_Return
+                || event.key === Qt.Key_Enter) {
+            sessionCard.endKeyboardHold()
+            event.accepted = true
+        }
+    }
+
     // The card goes away between visits — a page switch, or the island
     // collapsing all the way and resetting the page. Qt does not
     // reliably drop a MouseArea's hover when its item turns invisible,
@@ -69,6 +200,7 @@ Item {
     // story for any hold in flight.
     onVisibleChanged: if (!visible) {
         sessionCard.hoveredCell = -1
+        sessionCard.endKeyboardHold()
         for (var i = 0; i < powerCells.count; i++) {
             var c = powerCells.itemAt(i)
             if (c)
@@ -237,6 +369,12 @@ Item {
                     id: cell
                     color: "transparent"
 
+                    // The keyboard selection and the cursor's hover light
+                    // the same control the same way; the keyboard holds
+                    // the fill after the cursor has gone.
+                    readonly property bool lit: sessionCard.hoveredCell === index
+                        || sessionCard.selectedCell === index
+
                     // 0 -> 1 across the hold. The ring's trace reads it,
                     // and the animation's onFinished is what fires the
                     // action, so the ring and the trigger can never
@@ -266,7 +404,7 @@ Item {
                         // the hover fill inverts — light on the dark
                         // card, dark on the light one — so the
                         // knocked-out content reads against it
-                        color: sessionCard.hoveredCell === index
+                        color: cell.lit
                             ? Theme.cardHover
                             : Theme.cardHighlight
 
@@ -285,7 +423,7 @@ Item {
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: modelData.glyph
-                                color: sessionCard.hoveredCell === index
+                                color: cell.lit
                                     ? Theme.cardHoverOn
                                     : Theme.cardForeground
                                 font.family: Theme.iconFont
@@ -295,7 +433,7 @@ Item {
                             Text {
                                 anchors.horizontalCenter: parent.horizontalCenter
                                 text: modelData.label
-                                color: sessionCard.hoveredCell === index
+                                color: cell.lit
                                     ? Theme.cardHoverOn
                                     : Theme.cardDim
                                 font.family: Theme.barFontFamily
@@ -435,6 +573,15 @@ Item {
                         cell.holdProgress = 0
                     }
 
+                    // the keyboard's press, the MouseArea's own path:
+                    // restart rather than start, so a second hold on the
+                    // same cell begins at zero
+                    function beginHold() {
+                        holdAnim.stop()
+                        cell.holdProgress = 0
+                        holdAnim.start()
+                    }
+
                     NumberAnimation {
                         id: holdAnim
                         target: cell
@@ -446,6 +593,8 @@ Item {
                             powerProc.command = modelData.cmd
                             powerProc.running = true
                             cell.holdProgress = 0
+                            if (sessionCard.keyboardHeldCell === index)
+                                sessionCard.keyboardHeldCell = -1
                         }
                     }
 
@@ -476,7 +625,10 @@ Item {
                         }
                         onPressed: {
                             sessionCard.hoveredCell = index
-                            holdAnim.start()
+                            // the cursor takes the hold away from a key
+                            // still down on the row
+                            sessionCard.endKeyboardHold()
+                            cell.beginHold()
                         }
                         onReleased: cell.cancelHold()
                     }

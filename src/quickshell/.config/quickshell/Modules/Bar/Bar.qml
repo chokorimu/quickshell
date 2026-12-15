@@ -104,13 +104,16 @@ Item {
     readonly property Item cardItem: cardClip
 
     // The wifi page's password panel holds the keyboard while it is
-    // open. A layer surface cannot receive keys at keyboardFocus None,
+    // open, and the session page holds it for as long as SUPER+L's pin
+    // does. A layer surface cannot receive keys at keyboardFocus None,
     // so shell.qml reads this and flips the bar window to Exclusive —
-    // the launcher's proven flip on an already-mapped surface. It is
-    // tied to the panel rather than the page: a hover-opened island
-    // must never take the keyboard away from the desktop, but a field
-    // the user just clicked into must.
+    // the launcher's proven flip on an already-mapped surface. Both are
+    // tied to an explicit keyboard action, never to hover: a hover-opened
+    // island must never take the keyboard away from the desktop, but a
+    // field the user just clicked into, or a menu the user just summoned
+    // with a key, must.
     readonly property bool keyboardActive: networkPage.keyboardActive
+        || sessionPage.keyboardActive
 
     // ---- the tray menu ----------------------------------------------------
     // The SystemTrayItem whose dbusmenu is showing, or null. The menu itself
@@ -1304,6 +1307,11 @@ Item {
                     anchors.top: parent.top
                     anchors.bottom: parent.bottom
                     visible: root.islandPage === "session"
+                    // SUPER+L's pin is the keyboard route: while it holds,
+                    // the first cell is selected and the arrow keys walk the
+                    // grid. The pin releases on the cursor arriving, which is
+                    // also when the keyboard hands itself back.
+                    keyboardMode: root.islandPage === "session" && root.sessionPinned
                 }
 
                 // ---- notifications page: toggles + history -------------
